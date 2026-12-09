@@ -30,6 +30,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -147,7 +148,8 @@ class RadioPlayerService : MediaSessionService() {
 
             override fun onLoadCompleted(
                 eventTime: AnalyticsListener.EventTime,
-                loadEventInfo: LoadEventInfo
+                loadEventInfo: LoadEventInfo,
+                mediaLoadData: MediaLoadData
             ) {
                 // Hitung semua byte yang benar-benar turun (audio + playlist HLS).
                 PlaybackBus.addBytesLoaded(loadEventInfo.bytesLoaded)
@@ -339,7 +341,7 @@ class RadioPlayerService : MediaSessionService() {
         // menampilkan tombol Previous — sediakan sebagai custom layout. Tombol Next tidak
         // perlu custom: tombol standar sudah muncul (live+dynamic) dan dialihkan ke
         // skipToNextStation() lewat onPlayerCommandRequest.
-        mediaSession.setCustomLayout(
+        mediaSession?.setCustomLayout(
             listOf(
                 CommandButton.Builder(CommandButton.ICON_PREVIOUS)
                     .setSessionCommand(SessionCommand(ACTION_PREV_STATION, Bundle.EMPTY))
