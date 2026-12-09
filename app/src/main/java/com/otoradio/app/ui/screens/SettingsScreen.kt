@@ -45,6 +45,8 @@ fun SettingsScreen(
     onIcy: (Boolean) -> Unit,
     onReconnect: (Boolean) -> Unit,
     onAutoPlay: (Boolean) -> Unit,
+    onDataSaver: (Boolean) -> Unit = {},
+    dataUsedBytes: Long = 0L,
     onSleepDefault: (Int) -> Unit,
     onEqScope: (EqScope) -> Unit,
     onOpenEq: () -> Unit,
@@ -109,6 +111,19 @@ fun SettingsScreen(
             title = "Putar stasiun terakhir",
             checked = settings.autoPlayLastStation,
             onChange = onAutoPlay
+        )
+
+        GroupTitle("DATA SELULER")
+        SettingSwitch(
+            title = "Hemat Data",
+            subtitle = "Batasi stream adaptif ke 96 kbps & kurangi percobaan sambung ulang",
+            checked = settings.dataSaver,
+            onChange = onDataSaver
+        )
+        SettingRow(
+            title = "Data dipakai sesi ini",
+            subtitle = formatBytes(dataUsedBytes) + " (audio stream + katalog)",
+            onClick = null
         )
 
         GroupTitle("AUDIO")
@@ -225,6 +240,15 @@ private fun UpdateBlock(
         Spacer(Modifier.height(6.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return "%.1f KB".format(kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return "%.1f MB".format(mb)
+    return "%.2f GB".format(mb / 1024.0)
 }
 
 @Composable

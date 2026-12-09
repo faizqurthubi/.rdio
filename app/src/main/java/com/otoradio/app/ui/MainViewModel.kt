@@ -11,6 +11,7 @@ import com.otoradio.app.data.local.SettingsStore
 import com.otoradio.app.data.local.ThemeMode
 import com.otoradio.app.data.RadioRepository.PlaylistSummary
 import com.otoradio.app.data.model.Station
+import com.otoradio.app.playback.PlaybackBus
 import com.otoradio.app.playback.PlayerConnection
 import com.otoradio.app.playback.PlayerUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -97,10 +98,18 @@ class MainViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            // Muat katalog Radio Browser sekali di latar (fallback bila offline: tetap pakai katalog lokal)
+            // Muat katalog Radio Browser sekali di latar (fallback bila offline: tetap pakai katalog lokal).
+            // Di-throttle 24 jam (tersimpan persisten): sebelumnya setiap cold start
+            // mengunduh ulang ~140 KB katalog remote.
+            val last = settingsStore.settings.first().lastRemoteRefreshAt
+            if (System.currentTimeMillis() - last < 24 * 60 * 60 * 1000L) {
+                loadingRemote.value = false
+                return@launch
+            }
             loadingRemote.value = true
             val n = runCatching { repository.refreshRemote() }.getOrDefault(0)
             remoteCount.value = n
+            if (n > 0) settingsStore.setLastRemoteRefreshAt(System.currentTimeMillis())
             loadingRemote.value = false
         }
     }
@@ -119,6 +128,9 @@ class MainViewModel @Inject constructor(
             ?: repository.allStations().takeIf { it.isNotEmpty() }
             ?: listOf(station)
         _queue.value = list
+        // Bagikan antrean ke RadioPlayerService lewat PlaybackBus, supaya tombol
+        // next/prev headset Bluetooth & notifikasi memakai konteks yang sama.
+        PlaybackBus.queue.value = list
         _queueLabel.value = label
         queueIndex = list.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
         playStation(station)
@@ -228,6 +240,8 @@ class MainViewModel @Inject constructor(
         repository.playlistStations(id)
 
     fun togglePlayPause() = player.togglePlayPause()
+    /** Patch B — teruskan ke PlayerConnection; state mengalir via playerState.volume. */
+    fun setVolume(v: Float) = player.setVolume(v)
 
     fun clearHistory() {
         viewModelScope.launch {
@@ -244,6 +258,7 @@ class MainViewModel @Inject constructor(
     fun setUseIcy(on: Boolean) = viewModelScope.launch { settingsStore.setUseIcy(on) }
     fun setAutoReconnect(on: Boolean) = viewModelScope.launch { settingsStore.setAutoReconnect(on) }
     fun setAutoPlayLast(on: Boolean) = viewModelScope.launch { settingsStore.setAutoPlayLast(on) }
+    fun setDataSaver(on: Boolean) = viewModelScope.launch { settingsStore.setDataSaver(on) }
     fun setSleepDefault(min: Int) = viewModelScope.launch { settingsStore.setSleepDefault(min) }
     fun setEqScope(scope: EqScope) = viewModelScope.launch { settingsStore.setEqScope(scope) }
 

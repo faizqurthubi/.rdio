@@ -2,7 +2,32 @@
 
 Format ringkas. Detail teknis per revisi ada di `docs/`.
 
-## 1.5 — versionCode 6 (belum dirilis)
+## 1.6 — versionCode 7
+
+- **Hemat data.** Buffer 50→30 dtk, retry stasiun mati 6→3x (dan berhenti untuk HTTP 4xx),
+  katalog Radio Browser di-cache 10 MB + throttle 24 jam, cek update throttle 6 jam persisten.
+  Ada mode **Hemat Data** (batas bitrate adaptif 96 kbps, retry maks 1x) dan penghitung
+  byte audio per sesi di Pengaturan. Penghematan nyata untuk stream progresif butuh
+  `bitrate_kbps` di katalog (probe sekali, lalu salin `stations.json` ke `assets/`).
+- **Tombol headset Bluetooth berfungsi.** Next/previous sekarang pindah stasiun (dalam antrean
+  konteks yang aktif, melingkar); tahan tombol = naik/turunkan volume `STREAM_MUSIC`.
+  Tombol Previous juga muncul di notifikasi (custom layout, karena tidak tersedia untuk
+  stream live). Tombol next/prev di UI tidak berubah.
+- **Logo tidak pecah.** Sumber logo diperbaiki (Radio Browser pencocokan longgar, pilih
+  kandidat terbesar, `og:image`, tolak favicon placeholder; maks 512 px) dan tampilan
+  membatasi upscale maks 2x dari ukuran asli — logo kecil tampil lebih kecil tapi tajam.
+- **Spektrum anti-jitter.** Jendela FFT 1024→4096 sampel (overlap ±57%), agregasi peak→RMS,
+  smoother berbasis waktu (attack 50 ms / release 300 ms) + peak hold. Selisih antar-frame
+  turun ±73% pada sinyal burst (simulasi). Juga memakai sample rate asli + PCM float.
+- **Preset EQ dikoreksi.** 10 preset diperbaiki (Normal tidak lagi duplikat Flat; Heavy Metal
+  di-scoop; Night benar-benar kompensasi loudness), "Flat (Bass)" diganti **Warm**. Boost
+  maksimum turun +9→+7 dB. Jumlah tetap 16 preset.
+- **Beranda + Now Playing.** Hero adaptif di Beranda ("SEDANG DIPUTAR" / "TERAKHIR DIPUTAR",
+  dot LIVE, tombol pause, tap buka Now Playing) dan slider volume di Now Playing
+  (menggantikan ikon volume dekoratif yang mati).
+- **Catatan:** kurasi stasiun mati (Bug 4) BELUM ikut di rilis ini — masih berjalan.
+
+## 1.5 — versionCode 6
 
 - **Perbaikan spektrum mentok penuh.** Di 1.4 semua batang tampil sama tinggi (blok padat) karena
   magnitudo FFT tidak dinormalisasi: puncak sinus ≈ N/4 sehingga dB-nya ±+48 dan seluruh pita

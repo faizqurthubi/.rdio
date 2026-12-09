@@ -3,13 +3,22 @@
 Mengumpulkan logo/thumbnail stasiun untuk katalog bawaan.
 
 Sumber (berurutan, kualitas menurun):
-  1. Radio Browser  -> field "favicon" (logo stasiun asli, 80%+ terisi untuk ID).
-     Dicocokkan HANYA bila token nama sama persis (set token), agar tidak salah pasang.
-  2. Google favicon service (s2) -> ikon situs resmi stasiun (resolusi kecil, 128 px).
-  3. Tidak ada -> aplikasi memakai tile gradien + inisial (fallback di kode).
+  1. Radio Browser  -> field "favicon" (logo stasiun asli, sering 300-2000 px).
+     Cocok persis (set token) dulu, lalu cocok longgar subset-unik — pencocokan
+     persis saja melewatkan mis. "MNC Trijaya Jakarta" vs "MNC Trijaya FM".
+     Favicon placeholder (ui-avatars, t2.gstatic faviconV2) ditolak.
+  2. og:image situs resmi stasiun (sering 300-1000 px).
+  3. Google favicon service (s2) -> ikon situs resmi (kecil: 16-128 px, karena
+     s2 mengembalikan favicon asli situs — sz=256 pun tetap 32 px bila
+     favicon situsnya 32 px). Dipakai terakhir.
+  4. Tidak ada -> aplikasi memakai tile gradien + inisial (fallback di kode).
+
+  Berbeda dengan versi lama, SEMUA kandidat dievaluasi dan yang TERBESAR yang
+  dipasang (dulu kandidat pertama yang berhasil langsung menang, sehingga
+  favicon 32 px bisa mengalahkan logo asli 512 px).
 
 Hasil:
-  app/src/main/assets/logos/<station_id>.<ext>   (maks 256x256)
+  app/src/main/assets/logos/<station_id>.<ext>   (maks 512x512)
   app/src/main/assets/stations.json               (+ field logo_asset & logo_source)
 
 Pemakaian:
@@ -33,7 +42,7 @@ ASSETS = ROOT / "app" / "src" / "main" / "assets"
 LOGO_DIR = ASSETS / "logos"
 CATALOG = ASSETS / "stations.json"
 UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) OtoRadio-logo/1.0"}
-MAX_PX = 256
+MAX_PX = 512
 MIN_BYTES = 900          # buang ikon kosong / 1x1
 RB_URL = ("https://de1.api.radio-browser.info/json/stations/search"
           "?limit=4000&countrycode=ID&hidebroken=true")
@@ -90,7 +99,7 @@ def domain_of(url: str | None) -> str | None:
     return host or None
 
 
-def process_image(data: bytes) -> tuple[bytes, str] | None:
+def process_image(data: bytes) -> tuple[bytes, str, int, int] | None:
     try:
         im = Image.open(io.BytesIO(data))
         im.load()
@@ -105,7 +114,50 @@ def process_image(data: bytes) -> tuple[bytes, str] | None:
     blob = out.getvalue()
     if len(blob) < MIN_BYTES:
         return None
-    return blob, "png"
+    return blob, "png", im.width, im.height
+
+
+JUNK_FAVICON_HOSTS = ("ui-avatars.com", "t2.gstatic.com/faviconV2")
+
+
+def is_junk_favicon(url: str) -> bool:
+    """Favicon placeholder/generik — bukan logo stasiun (avatar huruf ui-avatars,
+    ikon kecil Google faviconV2)."""
+    return any(j in url for j in JUNK_FAVICON_HOSTS)
+
+
+def relaxed_rb_favicons(name: str, rb_map: dict) -> list[str]:
+    """Cocok longgar Radio Browser: token nama kita subset dari token RB atau
+    sebaliknya, dengan >= 2 token sama — tapi hanya bila hasilnya UNIK (satu
+    kelompok token). Contoh yang tadinya lolos: 'MNC Trijaya Jakarta'
+    vs 'MNC Trijaya FM' (favicon resmi 1953x1113)."""
+    toks = norm_tokens(name)
+    if len(toks) < 2:
+        return []
+    hits = []
+    for rt, favs in rb_map.items():
+        shared = toks & rt
+        if len(shared) >= 2 and (toks <= rt or rt <= toks
+                                  or len(shared) >= max(2, min(len(toks), len(rt)))):
+            hits.append(favs)
+    if len(hits) != 1:
+        return []
+    return [f for f in hits[0] if not is_junk_favicon(f)]
+
+
+def fetch_og_image(host: str) -> str | None:
+    """Logo dari situs resmi stasiun (meta og:image) — sering 300-1000 px,
+    jauh di atas favicon 16-128 px."""
+    html = http_get(f"https://{host}/", timeout=15)
+    if not html:
+        return None
+    m = re.search(rb'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html)
+    if not m:
+        m = re.search(rb'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html)
+    if not m:
+        return None
+    url = m.group(1).decode("utf-8", "ignore").strip()
+    return url if url.startswith("http") else None
 
 
 def resolve_one(station: dict, rb_map: dict, refetch: bool) -> dict:
@@ -124,13 +176,22 @@ def resolve_one(station: dict, rb_map: dict, refetch: bool) -> dict:
 
     candidates: list[tuple[str, str]] = []          # (url, source)
     for fav in rb_map.get(norm_tokens(station["name"]), []):
-        candidates.append((fav, "radio-browser"))
+        if not is_junk_favicon(fav):
+            candidates.append((fav, "radio-browser"))
+    if not candidates:
+        for fav in relaxed_rb_favicons(station["name"], rb_map):
+            candidates.append((fav, "radio-browser-relaxed"))
     host = domain_of(station.get("website"))
     if host:
+        og = fetch_og_image(host)
+        if og:
+            candidates.append((og, "site-og-image"))
         candidates.append(
             (f"https://www.google.com/s2/favicons?domain={host}&sz=128", "site-favicon")
         )
 
+    # Evaluasi SEMUA kandidat, pasang yang terbesar (sisi terpanjang).
+    best: tuple[int, bytes, str, str, str] | None = None  # (px, blob, ext, url, source)
     for url, source in candidates:
         raw = http_get(url)
         if not raw:
@@ -138,16 +199,20 @@ def resolve_one(station: dict, rb_map: dict, refetch: bool) -> dict:
         processed = process_image(raw)
         if not processed:
             continue
-        blob, ext = processed
-        rel = pathlib.Path("logos") / f"{sid}.{ext}"
-        (ASSETS / rel).parent.mkdir(parents=True, exist_ok=True)
-        (ASSETS / rel).write_bytes(blob)
-        station = dict(station)
-        station["logo_asset"] = str(rel)
-        station["logo_url"] = url.split("?")[0] if source == "radio-browser" else url
-        station["logo_source"] = source
+        blob, ext, w, h = processed
+        px = max(w, h)
+        if best is None or px > best[0]:
+            best = (px, blob, ext, url, source)
+    if best is None or best[0] < 32:
         return station
-
+    _, blob, ext, url, source = best
+    rel = pathlib.Path("logos") / f"{sid}.{ext}"
+    (ASSETS / rel).parent.mkdir(parents=True, exist_ok=True)
+    (ASSETS / rel).write_bytes(blob)
+    station = dict(station)
+    station["logo_asset"] = str(rel)
+    station["logo_url"] = url.split("?")[0] if source.startswith("radio-browser") else url
+    station["logo_source"] = source
     return station
 
 

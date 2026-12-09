@@ -3,6 +3,9 @@ package com.otoradio.app.data.remote
 import com.otoradio.app.data.model.Station
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -16,11 +19,16 @@ import javax.inject.Singleton
  * Endpoint bisa gagal/berubah: semua error ditelan dan menghasilkan list kosong.
  */
 @Singleton
-class RadioBrowserApi @Inject constructor() {
+class RadioBrowserApi @Inject constructor(
+    @ApplicationContext context: Context
+) {
 
+    // Cache disk 10 MB: bila server membalas 304 (tidak berubah), tidak ada
+    // byte yang diunduh ulang. Tanpa ini setiap cold start mengunduh ~140 KB.
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .cache(Cache(java.io.File(context.cacheDir, "rb-http-cache"), 10L * 1024 * 1024))
         .build()
 
     private val servers = listOf(

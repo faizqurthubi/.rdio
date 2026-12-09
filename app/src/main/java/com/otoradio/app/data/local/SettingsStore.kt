@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -26,6 +27,9 @@ data class AppSettings(
     val useIcyTitle: Boolean = true,
     val autoReconnect: Boolean = true,
     val autoPlayLastStation: Boolean = false,
+    val dataSaver: Boolean = false,
+    val lastRemoteRefreshAt: Long = 0L,
+    val lastUpdateCheckAt: Long = 0L,
     val sleepTimerDefaultMin: Int = 30,
     val eqScope: EqScope = EqScope.GLOBAL,
     val lastStationId: String? = null
@@ -46,6 +50,9 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val EQ_CONFIG = stringPreferencesKey("eq_config")
         val EQ_CUSTOM_PRESETS = stringPreferencesKey("eq_custom_presets")
         val EQ_RAW_DEFAULT = booleanPreferencesKey("eq_raw_default_v2")
+        val DATA_SAVER = booleanPreferencesKey("data_saver")
+        val REMOTE_REFRESH = longPreferencesKey("last_remote_refresh_at")
+        val UPDATE_CHECK = longPreferencesKey("last_update_check_at")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -55,6 +62,9 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             useIcyTitle = p[Keys.ICY] ?: true,
             autoReconnect = p[Keys.RECONNECT] ?: true,
             autoPlayLastStation = p[Keys.AUTOPLAY] ?: false,
+            dataSaver = p[Keys.DATA_SAVER] ?: false,
+            lastRemoteRefreshAt = p[Keys.REMOTE_REFRESH] ?: 0L,
+            lastUpdateCheckAt = p[Keys.UPDATE_CHECK] ?: 0L,
             sleepTimerDefaultMin = p[Keys.SLEEP] ?: 30,
             eqScope = runCatching { EqScope.valueOf(p[Keys.EQ_SCOPE] ?: EqScope.GLOBAL.name) }.getOrDefault(EqScope.GLOBAL),
             lastStationId = p[Keys.LAST]
@@ -69,6 +79,9 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
     suspend fun setUseIcy(on: Boolean) = context.dataStore.edit { it[Keys.ICY] = on }
     suspend fun setAutoReconnect(on: Boolean) = context.dataStore.edit { it[Keys.RECONNECT] = on }
     suspend fun setAutoPlayLast(on: Boolean) = context.dataStore.edit { it[Keys.AUTOPLAY] = on }
+    suspend fun setDataSaver(on: Boolean) = context.dataStore.edit { it[Keys.DATA_SAVER] = on }
+    suspend fun setLastRemoteRefreshAt(ts: Long) = context.dataStore.edit { it[Keys.REMOTE_REFRESH] = ts }
+    suspend fun setLastUpdateCheckAt(ts: Long) = context.dataStore.edit { it[Keys.UPDATE_CHECK] = ts }
     suspend fun setSleepDefault(min: Int) = context.dataStore.edit { it[Keys.SLEEP] = min }
     suspend fun setEqScope(scope: EqScope) = context.dataStore.edit { it[Keys.EQ_SCOPE] = scope.name }
     suspend fun setEqConfig(json: String) = context.dataStore.edit { it[Keys.EQ_CONFIG] = json }

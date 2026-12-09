@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.otoradio.app.data.local.SettingsStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -32,7 +34,8 @@ sealed interface UpdateUiState {
 
 @HiltViewModel
 class UpdateViewModel @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val settingsStore: SettingsStore
 ) : ViewModel() {
 
     private val repo = UpdateRepository(context)
@@ -41,19 +44,22 @@ class UpdateViewModel @Inject constructor(
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private var pending: UpdateInfo? = null
-    private var lastCheckAt = 0L
 
     val currentVersion: String get() = repo.currentVersionName()
 
-    /** Dipanggil saat app dibuka; hanya menembak jaringan bila sudah lewat 6 jam. */
+    /** Dipanggil saat app dibuka; hanya menembak jaringan bila sudah lewat 6 jam.
+     *  Stempel terakhir kini persisten (DataStore): sebelumnya variabel in-memory
+     *  sehingga throttle 6 jam reset di tiap cold start dan cek selalu menembak. */
     fun checkIfStale() {
-        val now = System.currentTimeMillis()
-        if (now - lastCheckAt < 6 * 60 * 60 * 1000L) return
-        check()
+        viewModelScope.launch {
+            val last = settingsStore.settings.first().lastUpdateCheckAt
+            if (System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return@launch
+            settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+            check()
+        }
     }
 
     fun check() {
-        lastCheckAt = System.currentTimeMillis()
         if (_state.value is UpdateUiState.Downloading) return
         _state.value = UpdateUiState.Checking
         viewModelScope.launch {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.otoradio.app.audio.SpectrumBus
+import com.otoradio.app.audio.SpectrumMath
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.sin
@@ -45,6 +47,16 @@ import kotlin.math.sin
  * Sumber datanya [SpectrumBus] yang diisi [com.otoradio.app.audio.SpectrumAudioProcessor]
  * dari PCM yang benar-benar dikirim ke speaker. Bila belum ada sinyal (mis. audio belum
  * mulai), tampil datar. Batang memenuhi lebar layar dengan lebar sama rata.
+ *
+ * Perbaikan jitter (Bug 5, 2026-12-09):
+ * - Smoothing UI yang lama memakai koefisien per-tick (`0.3/0.7` naik, `0.7/0.3`
+ *   turun) — diganti [SpectrumMath.smoothBands] berbasis WAKTU (attack 60 ms /
+ *   release 200 ms pada tick 50 ms), supaya konsisten dengan lapisan processor.
+ * - Cap puncak: garis tipis 2 dp di posisi peak hold (dari [SpectrumBus.peaks],
+ *   meluruh 0,5 level/detik) supaya puncak ketukan tetap terbaca.
+ * - Riak fallback kini dipicu saat tidak ada sinyal sama sekali (semua pita ~0),
+ *   bukan saat ukuran array tidak cocok — kondisi lama tidak pernah terjadi
+ *   (live selalu 28 pita) sehingga riak itu kode mati.
  */
 @Composable
 fun AudioSpectrum(
@@ -55,6 +67,7 @@ fun AudioSpectrum(
     fullHeight: Dp = 28.dp
 ) {
     val live by SpectrumBus.levels.collectAsState()
+    val livePeaks by SpectrumBus.peaks.collectAsState()
 
     // Nilai yang ditampilkan; dianimasikan menuju data nyata agar tidak berkedip.
     var shown by remember { mutableStateOf(FloatArray(barCount)) }
@@ -62,23 +75,34 @@ fun AudioSpectrum(
 
     LaunchedEffect(active) {
         while (true) {
-            val target = if (live.size == barCount) live
-            else if (active) {
-                // Belum ada sampel audio: tampilkan riak tenang sebagai penanda "hidup".
-                fallbackPhase += 0.18f
-                FloatArray(barCount) { i ->
-                    0.16f + 0.16f * abs(sin(fallbackPhase + i * 0.4f))
+            val hasSignal = live.size == barCount && live.any { it > 0.01f }
+            val target = when {
+                hasSignal -> live
+                active -> {
+                    // Belum ada sampel audio: tampilkan riak tenang sebagai penanda "hidup".
+                    fallbackPhase += 0.18f
+                    FloatArray(barCount) { i ->
+                        0.16f + 0.16f * abs(sin(fallbackPhase + i * 0.4f))
+                    }
                 }
-            } else FloatArray(barCount)
-
-            shown = FloatArray(barCount) { i ->
-                val t = target.getOrElse(i) { 0f }
-                val prev = shown.getOrElse(i) { 0f }
-                if (t > prev) prev * 0.3f + t * 0.7f else prev * 0.7f + t * 0.3f
+                else -> FloatArray(barCount)
             }
+            // Lapisan smoothing UI (ringan — processor sudah menghaluskan duluan),
+            // berbasis waktu supaya tidak bergantung pada cadence tick.
+            shown = SpectrumMath.smoothBands(
+                prev = shown,
+                target = target,
+                dtMs = 50f,
+                attackTauMs = 60f,
+                releaseTauMs = 200f
+            )
             delay(50)
         }
     }
+
+    // Cap puncak: dari processor saat ada sinyal, dari batang itu sendiri saat riak.
+    val hasSignal = live.size == barCount && live.any { it > 0.01f }
+    val peaks = if (hasSignal) livePeaks else shown
 
     Row(
         modifier = modifier
@@ -89,13 +113,32 @@ fun AudioSpectrum(
     ) {
         repeat(barCount) { i ->
             val level = shown.getOrElse(i) { 0f }.coerceIn(0.02f, 1f)
+            val peak = peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
             Box(
                 Modifier
                     .weight(1f)
-                    .height(fullHeight * level)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(barColor.copy(alpha = if (active) 0.95f else 0.3f))
-            )
+                    .height(fullHeight),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(fullHeight * level)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(barColor.copy(alpha = if (active) 0.95f else 0.3f))
+                )
+                // Garis puncak (peak hold): menandai puncak terakhir sebelum meluruh.
+                if (active && peak > 0.03f) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .offset(y = -(fullHeight * peak))
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(barColor.copy(alpha = 0.9f))
+                    )
+                }
+            }
         }
     }
 }

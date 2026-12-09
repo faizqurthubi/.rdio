@@ -20,13 +20,32 @@ data class Station(
     val website: String? = null,
     val geoblocked: Boolean = false,
     val genre: String? = null,
-    val source: String = "oto-radio"
+    val source: String = "oto-radio",
+    /** Bitrate stream utama dalam kbps (diisi tools/probe_bitrates.py; null = belum diukur). */
+    val bitrateKbps: Int? = null,
+    /** Bitrate tiap URL di [altUrls], sejajar indeksnya (null per item = belum diukur). */
+    val altBitratesKbps: List<Int?> = emptyList()
 ) {
     val subtitle: String
         get() = listOfNotNull(frequency, city).joinToString(" · ").ifBlank { country }
 
     val allUrls: List<String>
         get() = (listOf(streamUrl) + altUrls).distinct()
+
+    /** URL stream diurutkan dari bitrate terendah (bila diketahui) — dipakai Mode Hemat Data.
+     *  Bila belum ada bitrate yang diketahui, urutan asli dipertahankan. */
+    fun orderedUrls(dataSaver: Boolean): List<String> {
+        val urls = allUrls
+        if (!dataSaver) return urls
+        val rated = urls.mapIndexed { i, u -> u to bitrateOf(i) }
+        if (rated.all { it.second == null }) return urls
+        return rated.sortedBy { it.second ?: Int.MAX_VALUE }.map { it.first }
+    }
+
+    private fun bitrateOf(index: Int): Int? =
+        if (index == 0) bitrateKbps else altBitratesKbps.getOrNull(index - 1)
+
+    fun preferredUrl(dataSaver: Boolean): String = orderedUrls(dataSaver).first()
 
     /** Deterministic accent used for the artwork tile (Oto-style fallback art). */
     val accentSeed: Int get() = (name.hashCode() * 31 + id.hashCode()) and 0x7fffffff
@@ -53,6 +72,10 @@ data class Station(
                 website = json.optString("website").takeIf { it.isNotBlank() && it != "null" },
                 geoblocked = json.optBoolean("geoblocked", false),
                 genre = json.optString("genre").takeIf { it.isNotBlank() && it != "null" },
+                bitrateKbps = json.optInt("bitrate_kbps").takeIf { it > 0 },
+                altBitratesKbps = json.optJSONArray("alt_bitrates_kbps")?.let { arr ->
+                    List(arr.length()) { i -> arr.optInt(i).takeIf { it > 0 } }
+                } ?: emptyList(),
                 source = json.optString("source").ifBlank { "oto-radio" }
             )
         }

@@ -81,6 +81,7 @@ fun OtoApp(vm: MainViewModel) {
     val caps by vm.eqCapabilities.collectAsState()
     val loadingRemote by vm.loadingRemoteState.collectAsState()
     val snackbar by vm.snackbar.collectAsState()
+    val dataUsedBytes by com.otoradio.app.playback.PlaybackBus.bytesLoadedSession.collectAsState()
     val playlists by vm.playlists.collectAsState()
     val queue by vm.queue.collectAsState()
     val queueLabel by vm.queueLabel.collectAsState()
@@ -248,7 +249,11 @@ fun OtoApp(vm: MainViewModel) {
                         onHistoryClick = { detail = DetailRoute("history", null, "Baru diputar") },
                         onPlay = { station -> vm.play(station, library.stations, "Semua stasiun") },
                         onToggleFavorite = { vm.toggleFavorite(it) },
-                        onAddToPlaylist = { addSheetStation = it }
+                        onAddToPlaylist = { addSheetStation = it },
+                        // --- Patch A ---
+                        isPlaying = playerState.isPlaying,
+                        onTogglePlay = vm::togglePlayPause,
+                        onOpenNowPlaying = { showNowPlaying = true }
                     )
                     tab == Tab.Search.route -> SearchScreen(
                         logoStore = vm.logoStore,
@@ -281,6 +286,8 @@ fun OtoApp(vm: MainViewModel) {
                         onIcy = vm::setUseIcy,
                         onReconnect = vm::setAutoReconnect,
                         onAutoPlay = vm::setAutoPlayLast,
+                        onDataSaver = vm::setDataSaver,
+                        dataUsedBytes = dataUsedBytes,
                         onSleepDefault = vm::setSleepDefault,
                         onEqScope = vm::setEqScope,
                         onOpenEq = { showEq = true },
@@ -329,7 +336,10 @@ fun OtoApp(vm: MainViewModel) {
                 onCancelSleep = { vm.cancelSleepTimer() },
                 onToggle = { vm.togglePlayPause() },
                 onNext = { vm.next() },
-                onPrev = { vm.previous() }
+                onPrev = { vm.previous() },
+                // --- Patch B ---
+                volume = playerState.volume,
+                onVolume = vm::setVolume
             )
         }
 

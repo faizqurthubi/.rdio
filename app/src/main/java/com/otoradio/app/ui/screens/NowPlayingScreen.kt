@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +42,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -95,6 +98,9 @@ fun NowPlayingScreen(
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
+    // --- Patch B: volume player ala Svara (np-vol) ---
+    volume: Float = 1f,
+    onVolume: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val offsetY = remember { Animatable(0f) }
@@ -192,12 +198,22 @@ fun NowPlayingScreen(
                 ) {
                     val bmp = rememberStationLogo(logoStore, station?.logoAsset)
                     if (bmp != null) {
+                        // Artwork Now Playing adalah permukaan tampil terbesar
+                        // (~300-360 dp = 900-1080 px di xxhdpi): logo 128 px yang
+                        // dipaksa mengisi penuh berarti upscale 7-8x dan pasti pecah.
+                        // Batasi upscale 2x dari ukuran intrinsik; logo lebar pakai Fit.
+                        val density = androidx.compose.ui.platform.LocalDensity.current.density
+                        val wide = com.otoradio.app.ui.components.isWideArtwork(bmp.width, bmp.height)
+                        val shownDp = com.otoradio.app.ui.components.cappedArtworkDp(
+                            bmp.width, bmp.height, density, side.value.toInt()
+                        )
                         androidx.compose.foundation.Image(
                             bitmap = bmp,
                             contentDescription = station?.name,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            contentScale = if (wide) androidx.compose.ui.layout.ContentScale.Fit
+                            else androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier
-                                .fillMaxSize()
+                                .size(shownDp.dp)
                                 .clip(RoundedCornerShape(28.dp))
                         )
                     } else {
@@ -283,7 +299,37 @@ fun NowPlayingScreen(
                 }
             }
 
+            // --- Patch B: baris volume ala Svara ---
             Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.VolumeDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.7f)
+                )
+                Slider(
+                    value = volume,
+                    onValueChange = onVolume,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                    )
+                )
+                Icon(
+                    Icons.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.7f)
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -307,7 +353,6 @@ fun NowPlayingScreen(
                 IconButton(onClick = onOpenQueue) {
                     Icon(Icons.Rounded.QueueMusic, contentDescription = "Antrean", tint = Color.White)
                 }
-                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = Color.White.copy(alpha = 0.7f))
             }
             Spacer(Modifier.height(24.dp))
         }

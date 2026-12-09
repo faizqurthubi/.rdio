@@ -79,6 +79,31 @@ fun rememberStationLogo(store: LogoStore?, assetPath: String?): ImageBitmap? {
     return state.value
 }
 
+/**
+ * Ukuran tampil artwork (dp) supaya logo kecil tidak di-upscale sampai pecah.
+ * Logo dibatasi maksimal [maxUpscale]x dari ukuran intrinsiknya (sisi terpanjang,
+ * px -> dp menurut densitas layar); sisanya diisi gradien/plate. Logo besar
+ * (>= ukuran tampil) tetap tampil penuh. Pure function — lihat ArtworkSizeTest.
+ */
+fun cappedArtworkDp(
+    bitmapWidthPx: Int,
+    bitmapHeightPx: Int,
+    density: Float,
+    requestedDp: Int,
+    maxUpscale: Float = 2f,
+): Int {
+    if (bitmapWidthPx <= 0 || bitmapHeightPx <= 0 || density <= 0f) return requestedDp
+    val intrinsicDp = maxOf(bitmapWidthPx, bitmapHeightPx) / density
+    return minOf(requestedDp.toFloat(), intrinsicDp * maxUpscale).toInt().coerceAtLeast(1)
+}
+
+/** True bila bitmap jauh dari persegi — lebih aman Fit (utuh) daripada Crop (terpotong). */
+fun isWideArtwork(bitmapWidthPx: Int, bitmapHeightPx: Int): Boolean {
+    if (bitmapWidthPx <= 0 || bitmapHeightPx <= 0) return false
+    val aspect = bitmapWidthPx.toFloat() / bitmapHeightPx
+    return aspect > 1.3f || aspect < 1f / 1.3f
+}
+
 @Composable
 fun StationArtwork(
     station: Station,
@@ -114,13 +139,24 @@ fun StationArtwork(
         }
         val bmp = logo
         if (bmp != null) {
+            // Logo kecil (mis. favicon 32-128 px) jangan dipaksa mengisi tile:
+            // di layar xxhdpi itu berarti upscale 3-8x dan tampak pecah.
+            // Logo lebar/sempit jangan di-Crop (isinya terpotong) — pakai Fit.
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            val wide = isWideArtwork(bmp.width, bmp.height)
+            val shownDp = cappedArtworkDp(bmp.width, bmp.height, density, size)
+            val imgMod = if (shownDp < size) {
+                Modifier.size(shownDp.dp)
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .padding(if (plateColor != null) size.dp * 0.14f else 0.dp)
+            }
             Image(
                 bitmap = bmp,
                 contentDescription = station.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(if (plateColor != null) size.dp * 0.14f else 0.dp)
+                contentScale = if (wide) ContentScale.Fit else ContentScale.Crop,
+                modifier = imgMod
             )
         } else {
             Text(

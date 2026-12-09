@@ -32,7 +32,8 @@ data class PlayerUiState(
     val icyTitle: String? = null,
     val error: String? = null,
     val reconnectAttempt: Int = 0,
-    val sleepDeadline: Long? = null
+    val sleepDeadline: Long? = null,
+    val volume: Float = 1f
 )
 
 @Singleton
@@ -110,7 +111,8 @@ class PlayerConnection @Inject constructor(@ApplicationContext private val conte
             hasItem = c.currentMediaItem != null,
             stationId = _state.value.stationId ?: c.currentMediaItem?.mediaId,
             stationName = meta?.title?.toString() ?: _state.value.stationName,
-            stationSubtitle = meta?.artist?.toString() ?: _state.value.stationSubtitle
+            stationSubtitle = meta?.artist?.toString() ?: _state.value.stationSubtitle,
+            volume = c.volume
         )
     }
 
@@ -161,13 +163,19 @@ class PlayerConnection @Inject constructor(@ApplicationContext private val conte
         }
     }
 
-    fun stop() {
-        controller?.stop()
+    /**
+     * Patch B — volume player (0f..1f) ala slider volume Svara.
+     * Media3: Player.volume; nilai hidup di controller, jadi kembali ke 1f
+     * bila service dibuat ulang (tidak persisten — lihat keputusan D2).
+     */
+    fun setVolume(volume: Float) {
+        val c = controller ?: return
+        c.volume = volume.coerceIn(0f, 1f)
+        _state.value = _state.value.copy(volume = c.volume)
     }
 
-    fun seekToNextFallback() {
-        val st = PlaybackBus.currentStation.value ?: return
-        playStation(st)
+    fun stop() {
+        controller?.stop()
     }
 
     fun startSleepTimer(minutes: Int) {
