@@ -2,6 +2,11 @@
 
 Format ringkas. Detail teknis per revisi ada di `docs/`.
 
+## 1.7 — versionCode 8
+
+- **Kontainer tidak bergerak mengikuti spektrum.** `AudioSpectrum` diubah jadi satu Compose `Canvas` tetap (30.dp) yang menggambar 28 batang + garis puncak — perubahan data hanya menginvalidasi gambar, bukan measure/layout.
+- **Logo mengisi bingkai.** 10 logo prioritas di-refetch ke resolusi tinggi (Gen, Jak, Bens, Hard Rock Jakarta, Delta, Prambors, iSwara, RDI, Indika); bingkai diisi backdrop (logo redup full-bleed + scrim) di belakang logo tajam bila logo masih lebih kecil dari bingkai. Cap upscale tetap 2x.
+
 ## 1.6 — versionCode 7
 
 - **Hemat data.** Buffer 50→30 dtk, retry stasiun mati 6→3x (dan berhenti untuk HTTP 4xx),

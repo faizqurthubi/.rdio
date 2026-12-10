@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -151,6 +152,20 @@ fun StationArtwork(
                 Modifier
                     .fillMaxSize()
                     .padding(if (plateColor != null) size.dp * 0.14f else 0.dp)
+            }
+            // Backdrop (Bug 8): bila logo dibatasi cap dan tidak mengisi tile,
+            // gambar logo yang sama secara full-bleed dan redup di belakang logo
+            // tajam — tile terisi warna/gambar stasiun, bukan gradien kosong.
+            // Hanya saat logo memang kecil; logo besar sudah mengisi tile.
+            if (shownDp < size) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.22f)
+                )
             }
             Image(
                 bitmap = bmp,

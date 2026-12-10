@@ -6,17 +6,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -30,8 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +55,24 @@ import kotlin.math.sin
  * - Riak fallback kini dipicu saat tidak ada sinyal sama sekali (semua pita ~0),
  *   bukan saat ukuran array tidak cocok — kondisi lama tidak pernah terjadi
  *   (live selalu 28 pita) sehingga riak itu kode mati.
+ *
+ * Perbaikan kontainer bergerak (Bug 7, 2026-12-09) — spektrum digambar di Canvas:
+ * - Versi lama memakai `Row` berisi 28 `Box`, tiap `Box` berisi batang yang
+ *   tingginya berubah (`fullHeight * level`) plus garis puncak dengan
+ *   `offset(y = -(fullHeight * peak))`. Setiap tick 50 ms, `shown` berubah,
+ *   semua `Box` itu diukur-ulang dan dipindah-pindah — re-measurement itu
+ *   merambat ke `Column` NowPlayingScreen dan menggeser kontainer di atasnya
+ *   (artwork `BoxWithConstraints(weight(1f))` + judul), sehingga kontainer
+ *   tampak "bernapas" mengikuti spektrum.
+ * - Versi baru memakai satu `Canvas` berukuran TETAP (`fillMaxWidth()` +
+ *   tinggi tetap `fullHeight`). Ke-28 batang + garis puncak DIGAMBAR di dalam
+ *   `onDraw` — yang berubah hanya piksel di dalam canvas, tidak pernah ukuran
+ *   layout. Perubahan `shown` hanya menginvalidasi gambar (draw), bukan
+ *   measure/layout, jadi kontainer tidak bisa lagi bergerak.
+ * - Pendekatan ini meniru prinsip visualizer Svara (app.js `drawWave` +
+ *   style.css `canvas.spec { width: 100%; height: 34px; }`): elemen canvas
+ *   berukuran tetap, spektrum hanya digambar di dalamnya. Diterjemahkan ke
+ *   Compose `Canvas` — bukan menyalin kode web Svara.
  */
 @Composable
 fun AudioSpectrum(
@@ -100,44 +116,49 @@ fun AudioSpectrum(
         }
     }
 
-    // Cap puncak: dari processor saat ada sinyal, dari batang itu sendiri saat riak.
-    val hasSignal = live.size == barCount && live.any { it > 0.01f }
-    val peaks = if (hasSignal) livePeaks else shown
-
-    Row(
+    // Satu-satunya elemen layout: Canvas berukuran tetap. Semua batang + garis
+    // puncak digambar di dalam onDraw, jadi tidak ada lagi child composable yang
+    // tingginya berubah-ubah dan tidak ada re-measurement yang merambat ke parent.
+    // State dibaca DI DALAM onDraw supaya perubahannya hanya menginvalidasi
+    // gambar (draw), bukan komposisi/layout.
+    Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(fullHeight),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .height(fullHeight)
     ) {
-        repeat(barCount) { i ->
+        val gapPx = 2.dp.toPx()
+        val barWidth = (size.width - gapPx * (barCount - 1)) / barCount
+        val barCorner = 2.dp.toPx()
+        val peakHeightPx = 2.dp.toPx()
+        val peakCorner = 1.dp.toPx()
+        val barAlpha = if (active) 0.95f else 0.3f
+
+        // Cap puncak: dari processor saat ada sinyal, dari batang itu sendiri saat riak.
+        val hasSignal = live.size == barCount && live.any { it > 0.01f }
+        val peaks = if (hasSignal) livePeaks else shown
+
+        for (i in 0 until barCount) {
             val level = shown.getOrElse(i) { 0f }.coerceIn(0.02f, 1f)
+            val barHeight = size.height * level
+            val x = i * (barWidth + gapPx)
+            // Batang: dari bawah, sudut membulat (sama seperti Box lama).
+            drawRoundRect(
+                color = barColor.copy(alpha = barAlpha),
+                topLeft = Offset(x, size.height - barHeight),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barCorner, barCorner)
+            )
+            // Garis puncak (peak hold): menandai puncak terakhir sebelum meluruh.
             val peak = peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(fullHeight),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(fullHeight * level)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(barColor.copy(alpha = if (active) 0.95f else 0.3f))
+            if (active && peak > 0.03f) {
+                val peakTop = (size.height - size.height * peak - peakHeightPx)
+                    .coerceAtLeast(0f)
+                drawRoundRect(
+                    color = barColor.copy(alpha = 0.9f),
+                    topLeft = Offset(x, peakTop),
+                    size = Size(barWidth, peakHeightPx),
+                    cornerRadius = CornerRadius(peakCorner, peakCorner)
                 )
-                // Garis puncak (peak hold): menandai puncak terakhir sebelum meluruh.
-                if (active && peak > 0.03f) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .offset(y = -(fullHeight * peak))
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(barColor.copy(alpha = 0.9f))
-                    )
-                }
             }
         }
     }

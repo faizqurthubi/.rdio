@@ -57,6 +57,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -207,6 +208,32 @@ fun NowPlayingScreen(
                         val shownDp = com.otoradio.app.ui.components.cappedArtworkDp(
                             bmp.width, bmp.height, density, side.value.toInt()
                         )
+                        // Backdrop (Bug 8): logo yang sama, full-bleed dan redup
+                        // + scrim gelap, supaya bingkai besar tidak kosong melompong
+                        // saat logo tajam dibatasi cap 2x. Hanya saat logo memang
+                        // lebih kecil dari bingkai; logo 512 px sudah mengisi penuh.
+                        if (shownDp < side.value.toInt()) {
+                            androidx.compose.foundation.Image(
+                                bitmap = bmp,
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(0.28f)
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.10f),
+                                                Color.Black.copy(alpha = 0.45f)
+                                            )
+                                        )
+                                    )
+                            )
+                        }
                         androidx.compose.foundation.Image(
                             bitmap = bmp,
                             contentDescription = station?.name,
